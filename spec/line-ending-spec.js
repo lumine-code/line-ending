@@ -58,7 +58,7 @@ describe("line ending selector", () => {
           throw new Error("Document-sized string read");
         },
       });
-    spyOn(buffer, "getLineEndings").and.returnValue(["\r\n"]);
+    spyOn(buffer, "getLineEndings").and.callFake(() => new Set(["\r\n"]));
     expect(() => buffer.emitter.emit("did-change-text", change)).not.toThrow();
     await conditionPromise(() => lineEndingTile.element.textContent === "CRLF");
   });
@@ -127,18 +127,103 @@ describe("line ending selector", () => {
   it("records the chosen ending when an atomic edit commits before a listener fails", async () => {
     const editor = await lumine.workspace.open();
     const buffer = editor.getBuffer();
-    editor.setText("line\n".repeat(220000));
-    const failure = Object.assign(new Error("Listener failed"), { committed: true });
-    spyOn(buffer, "replaceAllMatches").and.returnValue(Promise.reject(failure));
+    const text = "x".repeat(1024 * 1024) + "\r\n\nline\r\n";
+    buffer.setText(text);
+    buffer.setPreferredLineEnding("\r\n");
+    let observedEnding;
+    const failure = new Error("Listener failed");
+    const listener = buffer.onDidChange(() => {
+      observedEnding = buffer.getPreferredLineEnding();
+      throw failure;
+    });
+    spyOn(buffer, "getText").and.throwError("Whole-document read");
     spyOn(lumine.notifications, "addError");
-    await expectAsync(
-      lumine.packages.getActivePackage("line-ending").mainModule.setLineEnding(editor, "\r\n"),
-    ).toBeRejectedWith(failure);
-    expect(buffer.getPreferredLineEnding()).toBe("\r\n");
+    try {
+      await expectAsync(
+        lumine.packages.getActivePackage("line-ending").mainModule.setLineEnding(editor, "\n"),
+      ).toBeRejectedWith(jasmine.objectContaining({ committed: true, replacementCount: 2 }));
+    } finally {
+      listener.dispose();
+    }
+    expect(observedEnding).toBe("\n");
+    expect(buffer.getLineEndings()).toEqual(new Set(["\n"]));
     expect(lumine.notifications.addError).toHaveBeenCalledWith(
       "Line endings changed, but a change listener failed",
-      { detail: "Listener failed", dismissable: true },
+      { detail: "All 2 replacements were committed, but an observer failed", dismissable: true },
     );
+  });
+
+  it("keeps the previous preference if a small conversion fails before the edit", async () => {
+    const editor = await lumine.workspace.open();
+    const buffer = editor.getBuffer();
+    buffer.setText("line\r\n");
+    buffer.setPreferredLineEnding("\r\n");
+    const listener = buffer.onWillChange(() => {
+      throw new Error("Edit blocked");
+    });
+    const main = lumine.packages.getActivePackage("line-ending").mainModule;
+    try {
+      expect(() => main.setLineEnding(editor, "\n")).toThrowError("Edit blocked");
+    } finally {
+      listener.dispose();
+    }
+    expect(buffer.getText()).toBe("line\r\n");
+    expect(buffer.getPreferredLineEnding()).toBe("\r\n");
+  });
+
+  it("sets the preference when a small conversion commits before a listener fails", async () => {
+    const editor = await lumine.workspace.open();
+    const buffer = editor.getBuffer();
+    buffer.setText("line\r\n");
+    buffer.setPreferredLineEnding("\r\n");
+    const failure = new Error("Listener failed");
+    const listener = buffer.onDidChange(() => {
+      throw failure;
+    });
+    const main = lumine.packages.getActivePackage("line-ending").mainModule;
+    try {
+      expect(() => main.setLineEnding(editor, "\n")).toThrow(failure);
+    } finally {
+      listener.dispose();
+    }
+    expect(buffer.getText()).toBe("line\n");
+    expect(buffer.getPreferredLineEnding()).toBe("\n");
+    buffer.undo();
+    expect(buffer.getText()).toBe("line\r\n");
+  });
+
+  it("keeps the previous preference when an enclosing transaction rolls back", async () => {
+    const editor = await lumine.workspace.open();
+    const buffer = editor.getBuffer();
+    buffer.setText("line\r\n");
+    buffer.setPreferredLineEnding("\r\n");
+    const main = lumine.packages.getActivePackage("line-ending").mainModule;
+
+    expect(() =>
+      buffer.transact(() => {
+        main.setLineEnding(editor, "\n");
+        expect(buffer.getText()).toBe("line\n");
+        throw new Error("Transaction aborted");
+      }),
+    ).toThrowError("Transaction aborted");
+
+    expect(buffer.getText()).toBe("line\r\n");
+    expect(buffer.getPreferredLineEnding()).toBe("\r\n");
+  });
+
+  it("keeps the previous preference if an edit invalidates a prepared conversion", async () => {
+    const editor = await lumine.workspace.open();
+    const buffer = editor.getBuffer();
+    const text = "x".repeat(1024 * 1024) + "\nline\r\n";
+    buffer.setText(text);
+    buffer.setPreferredLineEnding("\n");
+    spyOn(lumine.notifications, "addError");
+    const main = lumine.packages.getActivePackage("line-ending").mainModule;
+    const conversion = main.setLineEnding(editor, "\r\n");
+    buffer.append("new text");
+    await expectAsync(conversion).toBeRejected();
+    expect(buffer.getPreferredLineEnding()).toBe("\n");
+    expect(buffer.getTextSnapshot().slice(-15)).toBe("\nline\r\nnew text");
   });
 
   describe("Commands", () => {
