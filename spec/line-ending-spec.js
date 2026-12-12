@@ -78,6 +78,23 @@ describe("line ending selector", () => {
     expect(buffer.getTextSnapshot().equals(original)).toBe(true);
   });
 
+  it("drops a pending large conversion after a path round trip", async () => {
+    const editor = await lumine.workspace.open();
+    const buffer = editor.getBuffer();
+    editor.setText("x".repeat(1024 * 1024 + 1) + "\r\n");
+    const before = buffer.getTextSnapshot();
+    const preferred = buffer.getPreferredLineEnding();
+    const error = spyOn(lumine.notifications, "addError");
+    const main = lumine.packages.getActivePackage("line-ending").mainModule;
+    const result = main.setLineEnding(editor, "\n");
+    buffer.setPath(__filename);
+    buffer.setPath(null);
+    expect(await result).toBeFalse();
+    expect(buffer.getTextSnapshot().equals(before)).toBeTrue();
+    expect(buffer.getPreferredLineEnding()).toBe(preferred);
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it("converts a large document with custom range tracking and retains cursor and undo", async () => {
     const editor = await lumine.workspace.open();
     const buffer = editor.getBuffer();

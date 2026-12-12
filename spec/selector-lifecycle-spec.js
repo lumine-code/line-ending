@@ -21,6 +21,18 @@ describe("line-ending pending picker ownership", () => {
 
   afterEach(() => selector.dispose());
 
+  it("retires a pending picker when the file is renamed and restored", async () => {
+    const endings = deferred();
+    const show = spyOn(selector.lineEndingListHost, "show");
+    const pending = selector.show(editor, endings.promise);
+    editor.getBuffer().setPath(__filename);
+    editor.getBuffer().setPath(null);
+    endings.resolve(new Set(["\n"]));
+    await pending;
+    expect(show).not.toHaveBeenCalled();
+    expect(selector.editor).toBeNull();
+  });
+
   it("consumes an obsolete rejected lookup handed to an already disposed selector", async () => {
     let consumed = false;
     // A rejection-capable thenable records whether anyone consumes the input
