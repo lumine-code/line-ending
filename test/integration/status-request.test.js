@@ -58,7 +58,7 @@ describe("Line Ending status request ownership", () => {
       reject(error);
       await new Promise((done) => setTimeout(done, 30));
       assert.deepEqual(errors, []);
-      assert.ok(tiles().length === 0);
+      assert.equal(tiles().length, 0);
     } finally {
       window.removeEventListener("unhandledrejection", observe, true);
     }
@@ -74,7 +74,7 @@ describe("Line Ending status request ownership", () => {
     });
     leases.push(main.consumeStatusBar(windowService(bar)));
     assert.notEqual(late, undefined);
-    assert.ok(tiles().length === 0);
+    assert.equal(tiles().length, 0);
     assert.equal(
       lumine.workspace.getFooterPanels().some((panel) => panel.getItem() === bar),
       true,
@@ -109,11 +109,7 @@ describe("Line Ending status request ownership", () => {
       reject(error);
       await new Promise((done) => setTimeout(done, 30));
       assert.deepEqual(errors, []);
-      assert.ok(
-        console.warn.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, ["line-ending: failed to read line endings", error]),
-        ),
-      );
+      globalThis.assertCalledWith(console.warn, "line-ending: failed to read line endings", error);
     } finally {
       window.removeEventListener("unhandledrejection", observe, true);
     }

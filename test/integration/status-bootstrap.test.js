@@ -50,6 +50,6 @@ describe("line-ending status bootstrap", () => {
   it("does not mount from an editor event after its waiting lease is revoked", async () => {
     lease.dispose();
     await lumine.workspace.open();
-    assert.ok(tiles().length === 0);
+    assert.equal(tiles().length, 0);
   });
 });

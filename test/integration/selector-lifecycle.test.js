@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 describe("line-ending pending picker ownership", () => {
   let Selector, editor, selector;
 
@@ -144,9 +143,7 @@ describe("line-ending pending picker ownership", () => {
     await model.selectIndex(0);
     await model.confirmSelection();
 
-    assert.ok(
-      newer.setLineEnding.mock.calls.some((call) => isDeepStrictEqual(call.arguments, ["\n"])),
-    );
+    globalThis.assertCalledWith(newer.setLineEnding, "\n");
     assert.equal(editor.setLineEnding.mock.callCount(), 0);
   });
 
@@ -166,9 +163,7 @@ describe("line-ending pending picker ownership", () => {
     await model.selectIndex(1);
     await model.confirmSelection();
 
-    assert.ok(
-      editor.setLineEnding.mock.calls.some((call) => isDeepStrictEqual(call.arguments, ["\r\n"])),
-    );
+    globalThis.assertCalledWith(editor.setLineEnding, "\r\n");
     assert.equal(other.setLineEnding.mock.callCount(), 0);
   });
 
@@ -200,6 +195,6 @@ describe("line-ending pending picker ownership", () => {
     endings.resolve(new Set(["\n"]));
 
     assert.equal(await pending, null);
-    assert.ok(lumine.workspace.getModalPanels().length === 0);
+    assert.equal(lumine.workspace.getModalPanels().length, 0);
   });
 });

@@ -30,10 +30,7 @@ describe("line-ending status action menu", () => {
     lumine.contextMenu.templateForElement(element);
     assert.equal(dispatch.mock.callCount(), 0);
     element.click();
-    assert.deepEqual(
-      dispatch.mock.calls.map((call) => call.arguments),
-      [[element, "line-ending:show"]],
-    );
+    assert.deepEqual(globalThis.callArgs(dispatch), [[element, "line-ending:show"]]);
   });
 
   it("retires the tile click handler and its menu on deactivation", async (t) => {
@@ -101,10 +98,7 @@ describe("line-ending status action menu", () => {
         popup.close();
       }
       await lumine.commands.dispatch(remoteTile, "line-ending:convert-to-crlf");
-      assert.deepEqual(
-        file.setLineEnding.mock.calls.map((call) => call.arguments),
-        [["\r\n"]],
-      );
+      assert.deepEqual(globalThis.callArgs(file.setLineEnding), [["\r\n"]]);
       assert.equal(cell.getText(), "Cell\nsource\n");
       assert.equal(editor.getText(), "first\nsecond\n");
     } finally {

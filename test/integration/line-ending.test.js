@@ -177,16 +177,13 @@ describe("line ending selector", () => {
     }
     assert.equal(observedEnding, "\n");
     assert.deepEqual(buffer.getLineEndings(), new Set(["\n"]));
-    assert.ok(
-      lumine.notifications.addError.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [
-          "Line endings changed, but a change listener failed",
-          {
-            detail: "All 2 replacements were committed, but an observer failed",
-            dismissable: true,
-          },
-        ]),
-      ),
+    globalThis.assertCalledWith(
+      lumine.notifications.addError,
+      "Line endings changed, but a change listener failed",
+      {
+        detail: "All 2 replacements were committed, but an observer failed",
+        dismissable: true,
+      },
     );
   });
 
@@ -332,11 +329,7 @@ describe("line ending selector", () => {
 
       lumine.commands.dispatch(editorElement, "line-ending:convert-to-crlf");
 
-      assert.ok(
-        fileEditor.setLineEnding.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, ["\r\n"]),
-        ),
-      );
+      globalThis.assertCalledWith(fileEditor.setLineEnding, "\r\n");
       assert.equal(editor.getText(), cellText);
       pane.removeItem(richItem);
       pane.activateItem(editor);
@@ -365,11 +358,7 @@ describe("line ending selector", () => {
 
         lumine.commands.dispatch(cellElement, "line-ending:convert-to-lf");
 
-        assert.ok(
-          fileEditor.setLineEnding.mock.calls.some((call) =>
-            isDeepStrictEqual(call.arguments, ["\n"]),
-          ),
-        );
+        globalThis.assertCalledWith(fileEditor.setLineEnding, "\n");
         assert.equal(cellEditor.getText(), cellText);
       } finally {
         await pane.destroyItem(host, true);
@@ -460,11 +449,7 @@ describe("line ending selector", () => {
         await view.selectIndex(rowNames(view).indexOf("CRLF"));
         await view.confirmSelection();
 
-        assert.ok(
-          fileEditor.setLineEnding.mock.calls.some((call) =>
-            isDeepStrictEqual(call.arguments, ["\r\n"]),
-          ),
-        );
+        globalThis.assertCalledWith(fileEditor.setLineEnding, "\r\n");
         assert.equal(otherEditor.setLineEnding.mock.callCount(), 0);
       });
 
