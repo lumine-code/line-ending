@@ -1,11 +1,12 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Line Ending visible picker editor ownership", () => {
   let editor, panel, model;
-  beforeEach(async () => {
-    jasmine.useRealClock();
+  beforeEach(async (t) => {
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-      spyOn(lumine.shell, method).and.resolveTo();
-    spyOn(lumine.application, "openWindow").and.resolveTo();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+      t.mock.method(lumine.shell, method, async () => {});
+    t.mock.method(lumine.application, "openWindow", async () => {});
+    globalThis.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("line-ending");
     editor = await lumine.workspace.open();
     editor.setText("first\nsecond\n");
@@ -22,8 +23,8 @@ describe("Line Ending visible picker editor ownership", () => {
   });
   it("dismisses a visible picker when the editor it owns is closed", () => {
     editor.destroy();
-    expect(editor.isDestroyed()).toBe(true);
-    expect(panel.isVisible()).toBe(false);
+    assert.equal(editor.isDestroyed(), true);
+    assert.equal(panel.isVisible(), false);
   });
   it("still converts the captured living editor after another editor becomes active", async () => {
     const other = await lumine.workspace.open();
@@ -31,9 +32,9 @@ describe("Line Ending visible picker editor ownership", () => {
       other.setText("other\n");
       await model.selectIndex(1);
       await model.confirmSelection();
-      expect(editor.getText()).toBe("first\r\nsecond\r\n");
-      expect(other.getText()).toBe("other\n");
-      expect(panel.isVisible()).toBe(false);
+      assert.equal(editor.getText(), "first\r\nsecond\r\n");
+      assert.equal(other.getText(), "other\n");
+      assert.equal(panel.isVisible(), false);
     } finally {
       other.destroy();
     }
@@ -50,13 +51,13 @@ describe("Line Ending visible picker editor ownership", () => {
       ]) {
         await model.selectItemById(name);
         await model.confirmSelection();
-        expect(editor.getText()).toBe(`first${ending}second${ending}`);
-        expect(other.getText()).toBe("other\n");
-        expect(panel.isVisible()).toBe(true);
-        expect(model.getElement().querySelector("li.active").dataset.lineEnding).toBe(name);
+        assert.equal(editor.getText(), `first${ending}second${ending}`);
+        assert.equal(other.getText(), "other\n");
+        assert.equal(panel.isVisible(), true);
+        assert.equal(model.getElement().querySelector("li.active").dataset.lineEnding, name);
       }
       editor.destroy();
-      expect(panel.isVisible()).toBe(false);
+      assert.equal(panel.isVisible(), false);
     } finally {
       other.destroy();
     }

@@ -1,13 +1,15 @@
-const windowService = require("./helpers/window-service");
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
+const windowService = require("../helpers/window-service");
 const { Emitter } = require("lumine");
 describe("Line Ending status request ownership", () => {
   let main, editor, bar, emitter, release, reject, reads, leases;
-  beforeEach(async () => {
-    jasmine.useRealClock();
+  beforeEach(async (t) => {
     for (const method of ["openPath", "openExternal", "openApplication", "showItemInFolder"])
-      spyOn(lumine.shell, method).and.resolveTo();
-    spyOn(lumine.application, "openWindow").and.resolveTo();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+      t.mock.method(lumine.shell, method, async () => {});
+    t.mock.method(lumine.application, "openWindow", async () => {});
+    globalThis.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("status-bar");
     main = (await lumine.packages.activatePackage("line-ending")).mainModule;
     bar = lumine.workspace
@@ -55,25 +57,28 @@ describe("Line Ending status request ownership", () => {
     try {
       reject(error);
       await new Promise((done) => setTimeout(done, 30));
-      expect(errors).toEqual([]);
-      expect(tiles().length).toBe(0);
+      assert.deepEqual(errors, []);
+      assert.ok(tiles().length === 0);
     } finally {
       window.removeEventListener("unhandledrejection", observe, true);
     }
   });
 
-  it("destroys an actual tile returned after its addRightTile factory retires the consumer", () => {
+  it("destroys an actual tile returned after its addRightTile factory retires the consumer", (t) => {
     const create = bar.addRightTile.bind(bar);
     let late;
-    spyOn(bar, "addRightTile").and.callFake((options) => {
+    t.mock.method(bar, "addRightTile", (options) => {
       late = create(options);
       main.deactivate();
       return late;
     });
     leases.push(main.consumeStatusBar(windowService(bar)));
-    expect(late).toBeDefined();
-    expect(tiles().length).toBe(0);
-    expect(lumine.workspace.getFooterPanels().some((panel) => panel.getItem() === bar)).toBe(true);
+    assert.notEqual(late, undefined);
+    assert.ok(tiles().length === 0);
+    assert.equal(
+      lumine.workspace.getFooterPanels().some((panel) => panel.getItem() === bar),
+      true,
+    );
     // Retire the original leaked fixture tile before the next test.
     late.destroy();
   });
@@ -86,10 +91,10 @@ describe("Line Ending status request ownership", () => {
     );
     const error = new Error("Owned public protocol rejection");
     editor.getLineEndings = () => Promise.reject(error);
-    await expectAsync(main.getLineEndings(editor)).toBeRejectedWith(error);
+    await assert.rejects(main.getLineEndings(editor), (caught) => isDeepStrictEqual(caught, error));
   });
 
-  it("handles a current failed status read while retaining a diagnostic", async () => {
+  it("handles a current failed status read while retaining a diagnostic", async (t) => {
     const error = new Error("Owned current line endings");
     const errors = [];
     const observe = (event) => {
@@ -98,13 +103,17 @@ describe("Line Ending status request ownership", () => {
         event.preventDefault();
       }
     };
-    spyOn(console, "warn");
+    t.mock.method(console, "warn", () => {});
     window.addEventListener("unhandledrejection", observe, true);
     try {
       reject(error);
       await new Promise((done) => setTimeout(done, 30));
-      expect(errors).toEqual([]);
-      expect(console.warn).toHaveBeenCalledWith("line-ending: failed to read line endings", error);
+      assert.deepEqual(errors, []);
+      assert.ok(
+        console.warn.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, ["line-ending: failed to read line endings", error]),
+        ),
+      );
     } finally {
       window.removeEventListener("unhandledrejection", observe, true);
     }

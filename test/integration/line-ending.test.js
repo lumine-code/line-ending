@@ -1,4 +1,7 @@
-const windowService = require("./helpers/window-service");
+const { describe, beforeEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
+const windowService = require("../helpers/window-service");
 const { Emitter, TextEditor } = require("lumine");
 const path = require("path");
 const { createRequire } = require("node:module");
@@ -7,8 +10,7 @@ describe("line ending selector", () => {
   let helpers, lineEndingTile, Selector;
 
   beforeEach(async () => {
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
 
     await lumine.packages.activatePackage("status-bar");
 
@@ -20,19 +22,19 @@ describe("line ending selector", () => {
     await timeoutPromise(1);
 
     const statusBar = lumine.workspace.getFooterPanels()[0].getItem();
-    expect(statusBar.getRightTiles()).toEqual([]);
+    assert.deepEqual(statusBar.getRightTiles(), []);
     // Exercise the real first-use boundary before testing the tile's updates.
     const firstEditor = await lumine.workspace.open();
     lineEndingTile = statusBar.getRightTiles()[0].getItem();
     lumine.workspace.paneForItem(firstEditor).removeItem(firstEditor);
     firstEditor.destroy();
-    expect(lineEndingTile.element.className).toMatch(/line-ending-tile/);
-    expect(lineEndingTile.element.textContent).toBe("");
+    assert.match(lineEndingTile.element.className, /line-ending-tile/);
+    assert.equal(lineEndingTile.element.textContent, "");
   });
 
-  it("destroys its tile when the status-bar service edge disappears", async () => {
+  it("destroys its tile when the status-bar service edge disappears", async (t) => {
     await lumine.workspace.open();
-    const tile = { destroy: jasmine.createSpy("destroy") };
+    const tile = { destroy: t.mock.fn() };
     const mainModule = lumine.packages.getActivePackage("line-ending").mainModule;
     const registration = mainModule.consumeStatusBar(
       windowService({
@@ -43,10 +45,10 @@ describe("line ending selector", () => {
     );
 
     registration.dispose();
-    expect(tile.destroy).toHaveBeenCalled();
+    assert.ok(tile.destroy.mock.callCount() > 0);
   });
 
-  it("updates the tile from metadata without reading atomic change strings", async () => {
+  it("updates the tile from metadata without reading atomic change strings", async (t) => {
     const editor = await lumine.workspace.open();
     const buffer = editor.getBuffer();
     editor.setText("first\nsecond");
@@ -58,44 +60,46 @@ describe("line ending selector", () => {
           throw new Error("Document-sized string read");
         },
       });
-    spyOn(buffer, "getLineEndings").and.callFake(() => new Set(["\r\n"]));
-    expect(() => buffer.emitter.emit("did-change-text", change)).not.toThrow();
+    t.mock.method(buffer, "getLineEndings", () => new Set(["\r\n"]));
+    assert.doesNotThrow(() => buffer.emitter.emit("did-change-text", change));
     await conditionPromise(() => lineEndingTile.element.textContent === "CRLF");
   });
 
-  it("converts large snapshots atomically and preserves undo without a whole-text read", async () => {
+  it("converts large snapshots atomically and preserves undo without a whole-text read", async (t) => {
     const editor = await lumine.workspace.open();
     const buffer = editor.getBuffer();
     const text = "abc\r\ndef\nghi\rjkl\n".repeat(70000);
     buffer.setText(text);
     const original = buffer.getTextSnapshot();
-    spyOn(buffer, "getText").and.throwError("Whole-document read");
+    t.mock.method(buffer, "getText", () => {
+      throw new Error("Whole-document read");
+    });
     const main = lumine.packages.getActivePackage("line-ending").mainModule;
     await main.setLineEnding(editor, "\r\n");
-    expect(buffer.getLineEndings()).toEqual(new Set(["\r\n"]));
-    expect(buffer.getTextSnapshot().slice(0, 20)).toBe("abc\r\ndef\r\nghi\rjkl\r\na");
+    assert.deepEqual(buffer.getLineEndings(), new Set(["\r\n"]));
+    assert.equal(buffer.getTextSnapshot().slice(0, 20), "abc\r\ndef\r\nghi\rjkl\r\na");
     editor.undo();
-    expect(buffer.getTextSnapshot().equals(original)).toBe(true);
+    assert.equal(buffer.getTextSnapshot().equals(original), true);
   });
 
-  it("drops a pending large conversion after a path round trip", async () => {
+  it("drops a pending large conversion after a path round trip", async (t) => {
     const editor = await lumine.workspace.open();
     const buffer = editor.getBuffer();
     editor.setText("x".repeat(1024 * 1024 + 1) + "\r\n");
     const before = buffer.getTextSnapshot();
     const preferred = buffer.getPreferredLineEnding();
-    const error = spyOn(lumine.notifications, "addError");
+    const error = t.mock.method(lumine.notifications, "addError", () => {});
     const main = lumine.packages.getActivePackage("line-ending").mainModule;
     const result = main.setLineEnding(editor, "\n");
     buffer.setPath(__filename);
     buffer.setPath(null);
-    expect(await result).toBeFalse();
-    expect(buffer.getTextSnapshot().equals(before)).toBeTrue();
-    expect(buffer.getPreferredLineEnding()).toBe(preferred);
-    expect(error).not.toHaveBeenCalled();
+    assert.equal(await result, false);
+    assert.equal(buffer.getTextSnapshot().equals(before), true);
+    assert.equal(buffer.getPreferredLineEnding(), preferred);
+    assert.equal(error.mock.callCount(), 0);
   });
 
-  it("converts a large document with custom range tracking and retains cursor and undo", async () => {
+  it("converts a large document with custom range tracking and retains cursor and undo", async (t) => {
     const editor = await lumine.workspace.open();
     const buffer = editor.getBuffer();
     const prefix = "x".repeat(1024 * 1024 + 1) + "\n";
@@ -118,30 +122,36 @@ describe("line ending selector", () => {
       ],
       { invalidate: "never" },
     );
-    spyOn(buffer, "getText").and.throwError("Whole-document read");
+    t.mock.method(buffer, "getText", () => {
+      throw new Error("Whole-document read");
+    });
     const main = lumine.packages.getActivePackage("line-ending").mainModule;
     await main.setLineEnding(editor, "\r\n");
-    expect(buffer.getLineEndings()).toEqual(new Set(["\r\n"]));
-    expect(buffer.getTextSnapshot().slice(prefix.length + 1)).toBe("abc\r\ndef\r\nghi\rjkl\r\n");
-    expect(tracked).toEqual(["\nabc\r\ndef\r\nghi\rjkl\n"]);
-    expect(editor.getCursorBufferPosition()).toEqual([2, 2]);
+    assert.deepEqual(buffer.getLineEndings(), new Set(["\r\n"]));
+    assert.equal(buffer.getTextSnapshot().slice(prefix.length + 1), "abc\r\ndef\r\nghi\rjkl\r\n");
+    assert.deepEqual(tracked, ["\nabc\r\ndef\r\nghi\rjkl\n"]);
+    assert.deepEqual(editor.getCursorBufferPosition().serialize(), [2, 2]);
     editor.undo();
-    expect(buffer.getTextSnapshot().equals(original)).toBe(true);
+    assert.equal(buffer.getTextSnapshot().equals(original), true);
   });
 
-  it("keeps an already uniform document unchanged when selecting its ending", async () => {
+  it("keeps an already uniform document unchanged when selecting its ending", async (t) => {
     const editor = await lumine.workspace.open();
     const buffer = editor.getBuffer();
     editor.setText("line\n".repeat(220000));
     const original = buffer.getTextSnapshot();
-    spyOn(buffer, "replaceAllMatches").and.throwError("Unnecessary document scan");
-    spyOn(buffer, "getText").and.throwError("Whole-document read");
+    t.mock.method(buffer, "replaceAllMatches", () => {
+      throw new Error("Unnecessary document scan");
+    });
+    t.mock.method(buffer, "getText", () => {
+      throw new Error("Whole-document read");
+    });
     await lumine.packages.getActivePackage("line-ending").mainModule.setLineEnding(editor, "\n");
-    expect(buffer.getPreferredLineEnding()).toBe("\n");
-    expect(buffer.getTextSnapshot().equals(original)).toBe(true);
+    assert.equal(buffer.getPreferredLineEnding(), "\n");
+    assert.equal(buffer.getTextSnapshot().equals(original), true);
   });
 
-  it("records the chosen ending when an atomic edit commits before a listener fails", async () => {
+  it("records the chosen ending when an atomic edit commits before a listener fails", async (t) => {
     const editor = await lumine.workspace.open();
     const buffer = editor.getBuffer();
     const text = "x".repeat(1024 * 1024) + "\r\n\nline\r\n";
@@ -153,20 +163,30 @@ describe("line ending selector", () => {
       observedEnding = buffer.getPreferredLineEnding();
       throw failure;
     });
-    spyOn(buffer, "getText").and.throwError("Whole-document read");
-    spyOn(lumine.notifications, "addError");
+    t.mock.method(buffer, "getText", () => {
+      throw new Error("Whole-document read");
+    });
+    t.mock.method(lumine.notifications, "addError", () => {});
     try {
-      await expectAsync(
+      await assert.rejects(
         lumine.packages.getActivePackage("line-ending").mainModule.setLineEnding(editor, "\n"),
-      ).toBeRejectedWith(jasmine.objectContaining({ committed: true, replacementCount: 2 }));
+        { committed: true, replacementCount: 2 },
+      );
     } finally {
       listener.dispose();
     }
-    expect(observedEnding).toBe("\n");
-    expect(buffer.getLineEndings()).toEqual(new Set(["\n"]));
-    expect(lumine.notifications.addError).toHaveBeenCalledWith(
-      "Line endings changed, but a change listener failed",
-      { detail: "All 2 replacements were committed, but an observer failed", dismissable: true },
+    assert.equal(observedEnding, "\n");
+    assert.deepEqual(buffer.getLineEndings(), new Set(["\n"]));
+    assert.ok(
+      lumine.notifications.addError.mock.calls.some((call) =>
+        isDeepStrictEqual(call.arguments, [
+          "Line endings changed, but a change listener failed",
+          {
+            detail: "All 2 replacements were committed, but an observer failed",
+            dismissable: true,
+          },
+        ]),
+      ),
     );
   });
 
@@ -180,12 +200,15 @@ describe("line ending selector", () => {
     });
     const main = lumine.packages.getActivePackage("line-ending").mainModule;
     try {
-      expect(() => main.setLineEnding(editor, "\n")).toThrowError("Edit blocked");
+      assert.throws(
+        () => main.setLineEnding(editor, "\n"),
+        (error) => error instanceof Error && error.message === "Edit blocked",
+      );
     } finally {
       listener.dispose();
     }
-    expect(buffer.getText()).toBe("line\r\n");
-    expect(buffer.getPreferredLineEnding()).toBe("\r\n");
+    assert.equal(buffer.getText(), "line\r\n");
+    assert.equal(buffer.getPreferredLineEnding(), "\r\n");
   });
 
   it("sets the preference when a small conversion commits before a listener fails", async () => {
@@ -199,14 +222,17 @@ describe("line ending selector", () => {
     });
     const main = lumine.packages.getActivePackage("line-ending").mainModule;
     try {
-      expect(() => main.setLineEnding(editor, "\n")).toThrow(failure);
+      assert.throws(
+        () => main.setLineEnding(editor, "\n"),
+        (caught) => isDeepStrictEqual(caught, failure),
+      );
     } finally {
       listener.dispose();
     }
-    expect(buffer.getText()).toBe("line\n");
-    expect(buffer.getPreferredLineEnding()).toBe("\n");
+    assert.equal(buffer.getText(), "line\n");
+    assert.equal(buffer.getPreferredLineEnding(), "\n");
     buffer.undo();
-    expect(buffer.getText()).toBe("line\r\n");
+    assert.equal(buffer.getText(), "line\r\n");
   });
 
   it("keeps the previous preference when an enclosing transaction rolls back", async () => {
@@ -216,41 +242,45 @@ describe("line ending selector", () => {
     buffer.setPreferredLineEnding("\r\n");
     const main = lumine.packages.getActivePackage("line-ending").mainModule;
 
-    expect(() =>
-      buffer.transact(() => {
-        main.setLineEnding(editor, "\n");
-        expect(buffer.getText()).toBe("line\n");
-        throw new Error("Transaction aborted");
-      }),
-    ).toThrowError("Transaction aborted");
+    assert.throws(
+      () =>
+        buffer.transact(() => {
+          main.setLineEnding(editor, "\n");
+          assert.equal(buffer.getText(), "line\n");
+          throw new Error("Transaction aborted");
+        }),
+      (error) => error instanceof Error && error.message === "Transaction aborted",
+    );
 
-    expect(buffer.getText()).toBe("line\r\n");
-    expect(buffer.getPreferredLineEnding()).toBe("\r\n");
+    assert.equal(buffer.getText(), "line\r\n");
+    assert.equal(buffer.getPreferredLineEnding(), "\r\n");
   });
 
-  it("keeps the previous preference if an edit invalidates a prepared conversion", async () => {
+  it("keeps the previous preference if an edit invalidates a prepared conversion", async (t) => {
     const editor = await lumine.workspace.open();
     const buffer = editor.getBuffer();
     const text = "x".repeat(1024 * 1024) + "\nline\r\n";
     buffer.setText(text);
     buffer.setPreferredLineEnding("\n");
-    spyOn(lumine.notifications, "addError");
+    t.mock.method(lumine.notifications, "addError", () => {});
     const main = lumine.packages.getActivePackage("line-ending").mainModule;
     const conversion = main.setLineEnding(editor, "\r\n");
     buffer.append("new text");
-    await expectAsync(conversion).toBeRejected();
-    expect(buffer.getPreferredLineEnding()).toBe("\n");
-    expect(buffer.getTextSnapshot().slice(-15)).toBe("\nline\r\nnew text");
+    await assert.rejects(conversion);
+    assert.equal(buffer.getPreferredLineEnding(), "\n");
+    assert.equal(buffer.getTextSnapshot().slice(-15), "\nline\r\nnew text");
   });
 
   describe("Commands", () => {
     let editor, editorElement;
 
     beforeEach(async () => {
-      const e = await lumine.workspace.open(path.join(__dirname, "fixtures", "mixed-endings.md"));
+      const e = await lumine.workspace.open(
+        path.join(__dirname, "../fixtures", "mixed-endings.md"),
+      );
       editor = e;
       editorElement = lumine.views.getView(editor);
-      jasmine.attachToDOM(editorElement);
+      globalThis.attachToDOM(editorElement);
     });
 
     it("does not register conversion commands on mini editors", () => {
@@ -261,8 +291,8 @@ describe("line ending selector", () => {
         const commands = lumine.commands
           .findCommands({ target: miniElement })
           .map((command) => command.name);
-        expect(commands).not.toContain("line-ending:convert-to-lf");
-        expect(commands).not.toContain("line-ending:convert-to-crlf");
+        assert.ok(!commands.includes("line-ending:convert-to-lf"));
+        assert.ok(!commands.includes("line-ending:convert-to-crlf"));
       } finally {
         miniEditor.destroy();
       }
@@ -272,7 +302,7 @@ describe("line ending selector", () => {
       it("converts the file to LF line endings", () => {
         editorElement.focus();
         lumine.commands.dispatch(document.activeElement, "line-ending:convert-to-lf");
-        expect(editor.getText()).toBe("Hello\nGoodbye\nMixed\n");
+        assert.equal(editor.getText(), "Hello\nGoodbye\nMixed\n");
       });
     });
 
@@ -280,14 +310,14 @@ describe("line ending selector", () => {
       it("converts the file to CRLF line endings", () => {
         editorElement.focus();
         lumine.commands.dispatch(document.activeElement, "line-ending:convert-to-crlf");
-        expect(editor.getText()).toBe("Hello\r\nGoodbye\r\nMixed\r\n");
+        assert.equal(editor.getText(), "Hello\r\nGoodbye\r\nMixed\r\n");
       });
     });
 
-    it("converts the active file editor when dispatched from an embedded editor", () => {
+    it("converts the active file editor when dispatched from an embedded editor", (t) => {
       const cellText = editor.getText();
       const fileEditor = lumine.workspace.buildTextEditor();
-      fileEditor.setLineEnding = jasmine.createSpy("setLineEnding");
+      fileEditor.setLineEnding = t.mock.fn();
       const pane = lumine.workspace.paneForItem(editor);
       const root = document.createElement("div");
       const richItem = {
@@ -302,14 +332,18 @@ describe("line ending selector", () => {
 
       lumine.commands.dispatch(editorElement, "line-ending:convert-to-crlf");
 
-      expect(fileEditor.setLineEnding).toHaveBeenCalledWith("\r\n");
-      expect(editor.getText()).toBe(cellText);
+      assert.ok(
+        fileEditor.setLineEnding.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, ["\r\n"]),
+        ),
+      );
+      assert.equal(editor.getText(), cellText);
       pane.removeItem(richItem);
       pane.activateItem(editor);
       fileEditor.destroy();
     });
 
-    it("converts a rich view's file when its dormant editor is targeted in command mode", async () => {
+    it("converts a rich view's file when its dormant editor is targeted in command mode", async (t) => {
       const pane = lumine.workspace.getCenter().getActivePane();
       const fileEditor = lumine.workspace.buildTextEditor();
       const cellEditor = lumine.workspace.buildTextEditor();
@@ -317,7 +351,7 @@ describe("line ending selector", () => {
       const host = document.createElement("div");
       const cellText = "Cell\r\nsource\r\n";
       cellEditor.setText(cellText);
-      fileEditor.setLineEnding = jasmine.createSpy("setLineEnding");
+      fileEditor.setLineEnding = t.mock.fn();
       host.getTitle = () => "Rich file";
       host.canCopy = () => false;
       host.getFileTextEditor = () => fileEditor;
@@ -327,12 +361,16 @@ describe("line ending selector", () => {
       pane.activateItem(host);
 
       try {
-        expect(lumine.workspace.getActiveEmbeddedTextEditor()).toBeUndefined();
+        assert.equal(lumine.workspace.getActiveEmbeddedTextEditor(), undefined);
 
         lumine.commands.dispatch(cellElement, "line-ending:convert-to-lf");
 
-        expect(fileEditor.setLineEnding).toHaveBeenCalledWith("\n");
-        expect(cellEditor.getText()).toBe(cellText);
+        assert.ok(
+          fileEditor.setLineEnding.mock.calls.some((call) =>
+            isDeepStrictEqual(call.arguments, ["\n"]),
+          ),
+        );
+        assert.equal(cellEditor.getText(), cellText);
       } finally {
         await pane.destroyItem(host, true);
         cellEditor.destroy();
@@ -340,16 +378,16 @@ describe("line ending selector", () => {
       }
     });
 
-    it("retains the dispatch target when it is not the active embedded editor", () => {
+    it("retains the dispatch target when it is not the active embedded editor", (t) => {
       const activeEditor = lumine.workspace.buildTextEditor();
       activeEditor.setText("Active\n");
-      spyOn(lumine.workspace, "getActiveEmbeddedTextEditor").and.returnValue(activeEditor);
-      spyOn(lumine.workspace, "getActiveFileTextEditor").and.returnValue(activeEditor);
+      t.mock.method(lumine.workspace, "getActiveEmbeddedTextEditor", () => activeEditor);
+      t.mock.method(lumine.workspace, "getActiveFileTextEditor", () => activeEditor);
 
       lumine.commands.dispatch(editorElement, "line-ending:convert-to-lf");
 
-      expect(editor.getText()).toBe("Hello\nGoodbye\nMixed\n");
-      expect(activeEditor.getText()).toBe("Active\n");
+      assert.equal(editor.getText(), "Hello\nGoodbye\nMixed\n");
+      assert.equal(activeEditor.getText(), "Active\n");
       activeEditor.destroy();
     });
 
@@ -374,8 +412,8 @@ describe("line ending selector", () => {
       it("offers Mixed, ticked and last, when the file uses both", async () => {
         const view = await showSelector();
 
-        expect(rowNames(view)).toEqual(["LF", "CRLF", "Mixed"]);
-        expect(view.getElement().querySelector("li.active").dataset.lineEnding).toBe("Mixed");
+        assert.deepEqual(rowNames(view), ["LF", "CRLF", "Mixed"]);
+        assert.equal(view.getElement().querySelector("li.active").dataset.lineEnding, "Mixed");
       });
 
       it("refuses to apply Mixed and says why, without closing", async () => {
@@ -385,17 +423,17 @@ describe("line ending selector", () => {
         await view.selectIndex(rowNames(view).indexOf("Mixed"));
         await view.confirmSelection();
 
-        expect(editor.getText()).toBe(before);
-        expect(lumine.workspace.getModalPanels()[0].isVisible()).toBe(true);
-        expect(view.getStatus().message).toContain("Pick LF or CRLF");
+        assert.equal(editor.getText(), before);
+        assert.equal(lumine.workspace.getModalPanels()[0].isVisible(), true);
+        assert.ok(view.getStatus().message.includes("Pick LF or CRLF"));
       });
 
       it("offers only the two real endings when the file agrees with itself, ticking the one it uses", async () => {
-        await lumine.workspace.open(path.join(__dirname, "fixtures", "unix-endings.md"));
+        await lumine.workspace.open(path.join(__dirname, "../fixtures", "unix-endings.md"));
         const view = await showSelector();
 
-        expect(rowNames(view)).toEqual(["LF", "CRLF"]);
-        expect(view.getElement().querySelector("li.active").dataset.lineEnding).toBe("LF");
+        assert.deepEqual(rowNames(view), ["LF", "CRLF"]);
+        assert.equal(view.getElement().querySelector("li.active").dataset.lineEnding, "LF");
       });
 
       it("applies a real ending and closes", async () => {
@@ -404,26 +442,30 @@ describe("line ending selector", () => {
         await view.selectIndex(rowNames(view).indexOf("CRLF"));
         await view.confirmSelection();
 
-        expect(editor.getText()).toBe("Hello\r\nGoodbye\r\nMixed\r\n");
-        expect(lumine.workspace.getModalPanels()[0].isVisible()).toBe(false);
+        assert.equal(editor.getText(), "Hello\r\nGoodbye\r\nMixed\r\n");
+        assert.equal(lumine.workspace.getModalPanels()[0].isVisible(), false);
       });
 
-      it("applies an asynchronous file protocol to the editor captured on open", async () => {
+      it("applies an asynchronous file protocol to the editor captured on open", async (t) => {
         const fileEditor = lumine.workspace.buildTextEditor();
         fileEditor.getLineEndings = () => Promise.resolve(new Set(["\n"]));
-        fileEditor.setLineEnding = jasmine.createSpy("setLineEnding");
+        fileEditor.setLineEnding = t.mock.fn();
         await lumine.workspace.open(fileEditor, { pending: false });
-        expect(lumine.workspace.getActiveFileTextEditor()).toBe(fileEditor);
+        assert.equal(lumine.workspace.getActiveFileTextEditor(), fileEditor);
 
         const view = await showSelector();
         const otherEditor = await lumine.workspace.open("", { pending: false });
-        expect(fileEditor.isDestroyed()).toBe(false);
-        otherEditor.setLineEnding = jasmine.createSpy("otherSetLineEnding");
+        assert.equal(fileEditor.isDestroyed(), false);
+        otherEditor.setLineEnding = t.mock.fn();
         await view.selectIndex(rowNames(view).indexOf("CRLF"));
         await view.confirmSelection();
 
-        expect(fileEditor.setLineEnding).toHaveBeenCalledWith("\r\n");
-        expect(otherEditor.setLineEnding).not.toHaveBeenCalled();
+        assert.ok(
+          fileEditor.setLineEnding.mock.calls.some((call) =>
+            isDeepStrictEqual(call.arguments, ["\r\n"]),
+          ),
+        );
+        assert.equal(otherEditor.setLineEnding.mock.callCount(), 0);
       });
 
       it("forgets its captured editor when cancelled", async () => {
@@ -434,11 +476,11 @@ describe("line ending selector", () => {
 
         try {
           await selector.show(editor, new Set(["\n"]));
-          expect(selector.editor).toBe(editor);
+          assert.equal(selector.editor, editor);
 
           selector.lineEndingListHost.cancel();
 
-          expect(selector.editor).toBeNull();
+          assert.equal(selector.editor, null);
         } finally {
           selector.dispose();
         }
@@ -447,124 +489,63 @@ describe("line ending selector", () => {
   });
 
   describe("Status bar tile", () => {
-    describe("when an empty file is opened", () => {
-      it("uses CRLF on Windows", async () => {
-        await new Promise((done) => {
-          spyOn(helpers, "getProcessPlatform").and.returnValue("win32");
+    async function afterTileChange(action) {
+      const changed = Promise.withResolvers();
+      const subscription = lineEndingTile.onDidChange(changed.resolve);
+      try {
+        const result = await action();
+        await changed.promise;
+        return result;
+      } finally {
+        subscription.dispose();
+      }
+    }
 
-          lumine.workspace.open("").then((editor) => {
-            const subscription = lineEndingTile.onDidChange(() => {
-              subscription.dispose();
-              expect(lineEndingTile.element.textContent).toBe("CRLF");
-              expect(editor.getBuffer().getPreferredLineEnding()).toBe("\r\n");
-              expect(getTooltipText(lineEndingTile.element)).toBe(
-                "File uses CRLF (Windows) line endings. Click to select line endings.",
-              );
-              done();
-            });
-          });
-        });
+    function openFixture(name) {
+      return afterTileChange(() =>
+        lumine.workspace.open(path.join(__dirname, "../fixtures", name)),
+      );
+    }
+
+    for (const [platform, configured, ending, preferred] of [
+      ["win32", null, "CRLF", "\r\n"],
+      ["darwin", null, "LF", "\n"],
+      ["win32", "LF", "LF", "\n"],
+      ["darwin", "CRLF", "CRLF", "\r\n"],
+    ]) {
+      it(
+        "uses " +
+          ending +
+          " for an empty file on " +
+          platform +
+          (configured ? " with an explicit default" : ""),
+        async (t) => {
+          t.mock.method(helpers, "getProcessPlatform", () => platform);
+          if (configured) lumine.config.set("line-ending.defaultLineEnding", configured);
+          const editor = await afterTileChange(() => lumine.workspace.open(""));
+          assert.equal(lineEndingTile.element.textContent, ending);
+          assert.equal(editor.getBuffer().getPreferredLineEnding(), preferred);
+          assert.equal(
+            getTooltipText(lineEndingTile.element),
+            ending === "LF"
+              ? "File uses LF (Unix) line endings. Click to select line endings."
+              : "File uses CRLF (Windows) line endings. Click to select line endings.",
+          );
+        },
+      );
+    }
+
+    for (const [name, expected] of [
+      ["windows-endings.md", "CRLF"],
+      ["unix-endings.md", "LF"],
+      ["mixed-endings.md", "Mixed"],
+    ]) {
+      it("displays " + expected + " for " + name, async () => {
+        const editor = await openFixture(name);
+        assert.equal(lineEndingTile.element.textContent, expected);
+        if (expected === "LF") assert.equal(editor.getBuffer().getPreferredLineEnding(), null);
       });
-
-      it("uses LF on Unix platforms", async () => {
-        await new Promise((done) => {
-          spyOn(helpers, "getProcessPlatform").and.returnValue("darwin");
-
-          lumine.workspace.open("").then((editor) => {
-            const subscription = lineEndingTile.onDidChange(() => {
-              subscription.dispose();
-              expect(lineEndingTile.element.textContent).toBe("LF");
-              expect(editor.getBuffer().getPreferredLineEnding()).toBe("\n");
-              expect(getTooltipText(lineEndingTile.element)).toBe(
-                "File uses LF (Unix) line endings. Click to select line endings.",
-              );
-
-              done();
-            });
-          });
-        });
-      });
-
-      describe('when the "defaultLineEnding" setting is set to "LF"', () => {
-        beforeEach(() => {
-          lumine.config.set("line-ending.defaultLineEnding", "LF");
-        });
-
-        it("uses LF line endings, regardless of the platform", async () => {
-          await new Promise((done) => {
-            spyOn(helpers, "getProcessPlatform").and.returnValue("win32");
-
-            lumine.workspace.open("").then((editor) => {
-              lineEndingTile.onDidChange(() => {
-                expect(lineEndingTile.element.textContent).toBe("LF");
-                expect(editor.getBuffer().getPreferredLineEnding()).toBe("\n");
-                done();
-              });
-            });
-          });
-        });
-      });
-
-      describe('when the "defaultLineEnding" setting is set to "CRLF"', () => {
-        beforeEach(() => {
-          lumine.config.set("line-ending.defaultLineEnding", "CRLF");
-        });
-
-        it("uses CRLF line endings, regardless of the platform", async () => {
-          await new Promise((done) => {
-            lumine.workspace.open("").then((editor) => {
-              lineEndingTile.onDidChange(() => {
-                expect(lineEndingTile.element.textContent).toBe("CRLF");
-                expect(editor.getBuffer().getPreferredLineEnding()).toBe("\r\n");
-                done();
-              });
-            });
-          });
-        });
-      });
-    });
-
-    describe("when a file is opened that contains only CRLF line endings", () => {
-      it('displays "CRLF" as the line ending', async () => {
-        await new Promise((done) => {
-          lumine.workspace.open(path.join(__dirname, "fixtures", "windows-endings.md")).then(() => {
-            lineEndingTile.onDidChange(() => {
-              expect(lineEndingTile.element.textContent).toBe("CRLF");
-              done();
-            });
-          });
-        });
-      });
-    });
-
-    describe("when a file is opened that contains only LF line endings", () => {
-      it('displays "LF" as the line ending', async () => {
-        await new Promise((done) => {
-          lumine.workspace
-            .open(path.join(__dirname, "fixtures", "unix-endings.md"))
-            .then((editor) => {
-              lineEndingTile.onDidChange(() => {
-                expect(lineEndingTile.element.textContent).toBe("LF");
-                expect(editor.getBuffer().getPreferredLineEnding()).toBe(null);
-                done();
-              });
-            });
-        });
-      });
-    });
-
-    describe("when a file is opened that contains mixed line endings", () => {
-      it('displays "Mixed" as the line ending', async () => {
-        await new Promise((done) => {
-          lumine.workspace.open(path.join(__dirname, "fixtures", "mixed-endings.md")).then(() => {
-            lineEndingTile.onDidChange(() => {
-              expect(lineEndingTile.element.textContent).toBe("Mixed");
-              done();
-            });
-          });
-        });
-      });
-    });
+    }
 
     describe("clicking the tile", () => {
       let lineEndingModal, lineEndingSelector;
@@ -581,28 +562,24 @@ describe("line ending selector", () => {
       }
 
       beforeEach(async () => {
-        jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+        globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
 
-        await new Promise((done) =>
-          lumine.workspace
-            .open(path.join(__dirname, "fixtures", "unix-endings.md"))
-            .then(() => lineEndingTile.onDidChange(done)),
-        );
+        await openFixture("unix-endings.md");
       });
 
       describe("when the text editor has focus", () => {
         it("opens the line ending selector modal for the text editor", async () => {
           lumine.workspace.getCenter().activate();
           const item = lumine.workspace.getActivePaneItem();
-          expect(item.getFileName && item.getFileName()).toBe("unix-endings.md");
+          assert.equal(item.getFileName && item.getFileName(), "unix-endings.md");
 
           await clickTile();
 
-          expect(lineEndingModal.isVisible()).toBe(true);
-          expect(lineEndingSelector.getElement().contains(document.activeElement)).toBe(true);
+          assert.equal(lineEndingModal.isVisible(), true);
+          assert.equal(lineEndingSelector.getElement().contains(document.activeElement), true);
           let listItems = lineEndingSelector.getElement().querySelectorAll("li");
-          expect(listItems[0].textContent).toBe("LF");
-          expect(listItems[1].textContent).toBe("CRLF");
+          assert.equal(listItems[0].textContent, "LF");
+          assert.equal(listItems[1].textContent, "CRLF");
         });
       });
 
@@ -610,15 +587,15 @@ describe("line ending selector", () => {
         it("opens the line ending selector modal for the active text editor", async () => {
           lumine.workspace.getLeftDock().activate();
           const item = lumine.workspace.getActivePaneItem();
-          expect(item instanceof TextEditor).toBe(false);
+          assert.equal(item instanceof TextEditor, false);
 
           await clickTile();
 
-          expect(lineEndingModal.isVisible()).toBe(true);
-          expect(lineEndingSelector.getElement().contains(document.activeElement)).toBe(true);
+          assert.equal(lineEndingModal.isVisible(), true);
+          assert.equal(lineEndingSelector.getElement().contains(document.activeElement), true);
           let listItems = lineEndingSelector.getElement().querySelectorAll("li");
-          expect(listItems[0].textContent).toBe("LF");
-          expect(listItems[1].textContent).toBe("CRLF");
+          assert.equal(listItems[0].textContent, "LF");
+          assert.equal(listItems[1].textContent, "CRLF");
         });
       });
 
@@ -626,21 +603,13 @@ describe("line ending selector", () => {
         it("changes the line endings in the buffer", async () => {
           await clickTile();
 
-          const lineEndingChangedPromise = new Promise((resolve) => {
-            lineEndingTile.onDidChange(() => {
-              expect(lineEndingTile.element.textContent).toBe("CRLF");
-              const editor = lumine.workspace.getActiveTextEditor();
-              expect(editor.getText()).toBe("Hello\r\nGoodbye\r\nUnix\r\n");
-              expect(editor.getBuffer().getPreferredLineEnding()).toBe("\r\n");
-              resolve();
-            });
-          });
-
           lineEndingSelector.getQueryEditor().setText("CR");
-          await lineEndingSelector.confirmSelection();
-          expect(lineEndingModal.isVisible()).toBe(false);
-
-          await lineEndingChangedPromise;
+          await afterTileChange(() => lineEndingSelector.confirmSelection());
+          assert.equal(lineEndingModal.isVisible(), false);
+          assert.equal(lineEndingTile.element.textContent, "CRLF");
+          const editor = lumine.workspace.getActiveTextEditor();
+          assert.equal(editor.getText(), "Hello\r\nGoodbye\r\nUnix\r\n");
+          assert.equal(editor.getBuffer().getPreferredLineEnding(), "\r\n");
         });
       });
 
@@ -649,16 +618,16 @@ describe("line ending selector", () => {
           await clickTile();
 
           lineEndingModal.hide();
-          expect(lineEndingTile.element.textContent).toBe("LF");
+          assert.equal(lineEndingTile.element.textContent, "LF");
         });
       });
     });
 
     describe("closing the last text editor", () => {
       it("displays no line ending in the status bar", async () => {
-        await lumine.workspace.open(path.join(__dirname, "fixtures", "unix-endings.md"));
+        await lumine.workspace.open(path.join(__dirname, "../fixtures", "unix-endings.md"));
         lumine.workspace.getActivePane().destroy();
-        expect(lineEndingTile.element.textContent).toBe("");
+        assert.equal(lineEndingTile.element.textContent, "");
       });
     });
 
@@ -666,12 +635,7 @@ describe("line ending selector", () => {
       let editor;
 
       beforeEach(async () => {
-        await new Promise((done) => {
-          lumine.workspace.open(path.join(__dirname, "fixtures", "unix-endings.md")).then((e) => {
-            editor = e;
-            lineEndingTile.onDidChange(done);
-          });
-        });
+        editor = await openFixture("unix-endings.md");
       });
 
       it("updates the line ending text in the tile", async () => {
@@ -688,12 +652,13 @@ describe("line ending selector", () => {
           },
         });
 
-        expect(lineEndingTile.element.textContent).toBe("LF");
-        expect(getTooltipText(lineEndingTile.element)).toBe(
+        assert.equal(lineEndingTile.element.textContent, "LF");
+        assert.equal(
+          getTooltipText(lineEndingTile.element),
           "File uses LF (Unix) line endings. Click to select line endings.",
         );
 
-        await new Promise((done) => {
+        await afterTileChange(() => {
           editor.setTextInBufferRange(
             [
               [0, 0],
@@ -711,33 +676,32 @@ describe("line ending selector", () => {
               normalizeLineEndings: false,
             },
           );
-          lineEndingTile.onDidChange(done);
         });
 
-        expect(tileUpdateCount).toBe(1);
-        expect(lineEndingTile.element.textContent).toBe("Mixed");
-        expect(getTooltipText(lineEndingTile.element)).toBe(
+        assert.equal(tileUpdateCount, 1);
+        assert.equal(lineEndingTile.element.textContent, "Mixed");
+        assert.equal(
+          getTooltipText(lineEndingTile.element),
           "File uses mixed line endings. Click to select line endings.",
         );
 
-        await new Promise((done) => {
+        await afterTileChange(() => {
           lumine.commands.dispatch(editor.getElement(), "line-ending:convert-to-crlf");
-          lineEndingTile.onDidChange(done);
         });
 
-        expect(tileUpdateCount).toBe(2);
-        expect(lineEndingTile.element.textContent).toBe("CRLF");
-        expect(getTooltipText(lineEndingTile.element)).toBe(
+        assert.equal(tileUpdateCount, 2);
+        assert.equal(lineEndingTile.element.textContent, "CRLF");
+        assert.equal(
+          getTooltipText(lineEndingTile.element),
           "File uses CRLF (Windows) line endings. Click to select line endings.",
         );
 
-        await new Promise((done) => {
+        await afterTileChange(() => {
           lumine.commands.dispatch(editor.getElement(), "line-ending:convert-to-lf");
-          lineEndingTile.onDidChange(done);
         });
 
-        expect(tileUpdateCount).toBe(3);
-        expect(lineEndingTile.element.textContent).toBe("LF");
+        assert.equal(tileUpdateCount, 3);
+        assert.equal(lineEndingTile.element.textContent, "LF");
 
         editor.setTextInBufferRange(
           [
@@ -749,12 +713,12 @@ describe("line ending selector", () => {
 
         await timeoutPromise(100);
 
-        expect(tileUpdateCount).toBe(3);
+        assert.equal(tileUpdateCount, 3);
       });
 
       it("rescans when the removed text starts with a line ending", async () => {
         const mixedEditor = await lumine.workspace.open(
-          path.join(__dirname, "fixtures", "mixed-endings.md"),
+          path.join(__dirname, "../fixtures", "mixed-endings.md"),
         );
         await conditionPromise(() => lineEndingTile.element.textContent === "Mixed");
 
@@ -768,33 +732,31 @@ describe("line ending selector", () => {
         );
         await conditionPromise(() => lineEndingTile.element.textContent === "CRLF");
 
-        expect(mixedEditor.getText()).toBe("Hello\r\nGoodbye\r\nMixed\r\n");
+        assert.equal(mixedEditor.getText(), "Hello\r\nGoodbye\r\nMixed\r\n");
       });
     });
 
     describe("when the file editor owns its line-ending protocol", () => {
-      it("uses its async value and dedicated change event instead of its buffer", async () => {
+      it("uses its async value and dedicated change event instead of its buffer", async (t) => {
         const emitter = new Emitter();
         const fileEditor = lumine.workspace.buildTextEditor();
         let lineEndings = new Set(["\n"]);
-        fileEditor.getLineEndings = jasmine
-          .createSpy("getLineEndings")
-          .and.callFake(() => Promise.resolve(lineEndings));
-        fileEditor.onDidChangeLineEndings = jasmine
-          .createSpy("onDidChangeLineEndings")
-          .and.callFake((callback) => emitter.on("did-change", callback));
+        fileEditor.getLineEndings = t.mock.fn(() => Promise.resolve(lineEndings));
+        fileEditor.onDidChangeLineEndings = t.mock.fn((callback) =>
+          emitter.on("did-change", callback),
+        );
 
         await lumine.workspace.open(fileEditor);
         await conditionPromise(() => lineEndingTile.element.textContent === "LF");
 
-        expect(fileEditor.getLineEndings).toHaveBeenCalled();
-        expect(fileEditor.onDidChangeLineEndings).toHaveBeenCalled();
+        assert.ok(fileEditor.getLineEndings.mock.callCount() > 0);
+        assert.ok(fileEditor.onDidChangeLineEndings.mock.callCount() > 0);
 
         lineEndings = new Set(["\r\n"]);
         emitter.emit("did-change", lineEndings);
         await conditionPromise(() => lineEndingTile.element.textContent === "CRLF");
 
-        expect(fileEditor.getBuffer().getText()).toBe("");
+        assert.equal(fileEditor.getBuffer().getText(), "");
         emitter.dispose();
       });
 
@@ -819,7 +781,7 @@ describe("line ending selector", () => {
         requests[0](new Set(["\n"]));
         await timeoutPromise(20);
 
-        expect(lineEndingTile.element.textContent).toBe("CRLF");
+        assert.equal(lineEndingTile.element.textContent, "CRLF");
         emitter.dispose();
       });
     });

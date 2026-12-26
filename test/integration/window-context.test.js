@@ -1,7 +1,8 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("line-ending presentation contexts", () => {
   beforeEach(async () => {
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("status-bar");
     await lumine.packages.activatePackage("line-ending");
   });
@@ -19,8 +20,9 @@ describe("line-ending presentation contexts", () => {
     await conditionPromise(() => main.getElement().querySelector(".line-ending"));
     await lumine.commands.dispatch(extra.getElement(), "line-ending:show");
     await conditionPromise(() => extra.getElement().querySelector(".line-ending"));
-    expect(main.getElement().querySelector(".line-ending")).not.toBeNull();
-    expect(extra.getElement().querySelector(".line-ending").ownerDocument).toBe(
+    assert.notEqual(main.getElement().querySelector(".line-ending"), null);
+    assert.equal(
+      extra.getElement().querySelector(".line-ending").ownerDocument,
       extra.getDocument(),
     );
   });

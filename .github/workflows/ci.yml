@@ -51,7 +51,6 @@ jobs:
       run:
         shell: bash
     env:
-      LUMINE_JASMINE_REPORTER: list
       LUMINE_DISABLE_SHELLING_OUT_FOR_ENVIRONMENT: "true"
       LUMINE_HOME: ${{ github.workspace }}/line-ending-spec-home
       HOME: ${{ github.workspace }}/line-ending-spec-home
@@ -94,12 +93,12 @@ jobs:
       - name: Rebuild native modules for Electron
         working-directory: lumine
         run: npm run build
-      - name: Run the Jasmine spec suite
+      - name: Run the integration tests
         working-directory: lumine
         timeout-minutes: 20
         run: |
           if [[ "$RUNNER_OS" == "Linux" ]]; then
-            xvfb-run --auto-servernum npm start -- --test ../line-ending/spec
+            xvfb-run --auto-servernum node script/test-renderer.js ../line-ending/test/integration
           else
-            npm start -- --test ../line-ending/spec
+            node script/test-renderer.js ../line-ending/test/integration
           fi

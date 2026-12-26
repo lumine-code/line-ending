@@ -1,9 +1,10 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("line-ending status action menu", () => {
   let editor;
   const tile = () => lumine.workspace.getElement().querySelector(".line-ending-tile");
   beforeEach(async () => {
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("status-bar");
     await lumine.packages.activatePackage("line-ending");
     editor = await lumine.workspace.open();
@@ -16,51 +17,57 @@ describe("line-ending status action menu", () => {
     await lumine.packages.deactivatePackage("line-ending");
   });
 
-  it("offers the primary mouse action and ignores right button clicks", () => {
+  it("offers the primary mouse action and ignores right button clicks", (t) => {
     const element = tile();
-    expect(element.hasAttribute("data-context-menu-boundary")).toBe(true);
+    assert.equal(element.hasAttribute("data-context-menu-boundary"), true);
     const commands = lumine.contextMenu.templateForElement(element).map((item) => item.command);
-    expect(commands).toContain("line-ending:show");
+    assert.ok(commands.includes("line-ending:show"));
     const [tooltip] = lumine.tooltips.findTooltips(element);
-    expect(tooltip.getTitle()).toContain("Click to");
-    expect(tooltip.getTitle()).not.toContain("tooltip-composite");
-    const dispatch = spyOn(lumine.commands, "dispatch");
+    assert.ok(tooltip.getTitle().includes("Click to"));
+    assert.ok(!tooltip.getTitle().includes("tooltip-composite"));
+    const dispatch = t.mock.method(lumine.commands, "dispatch", () => {});
     element.dispatchEvent(new MouseEvent("click", { button: 2, bubbles: true }));
     lumine.contextMenu.templateForElement(element);
-    expect(dispatch).not.toHaveBeenCalled();
+    assert.equal(dispatch.mock.callCount(), 0);
     element.click();
-    expect(dispatch).toHaveBeenCalledOnceWith(element, "line-ending:show");
+    assert.deepEqual(
+      dispatch.mock.calls.map((call) => call.arguments),
+      [[element, "line-ending:show"]],
+    );
   });
 
-  it("retires the tile click handler and its menu on deactivation", async () => {
+  it("retires the tile click handler and its menu on deactivation", async (t) => {
     const element = tile();
     await lumine.packages.deactivatePackage("line-ending");
-    const dispatch = spyOn(lumine.commands, "dispatch");
+    const dispatch = t.mock.method(lumine.commands, "dispatch", () => {});
     element.click();
-    expect(dispatch).not.toHaveBeenCalled();
-    expect(
-      lumine.contextMenu.templateForElement(element).map((item) => item.command),
-    ).not.toContain("line-ending:show");
+    assert.equal(dispatch.mock.callCount(), 0);
+    assert.ok(
+      !lumine.contextMenu
+        .templateForElement(element)
+        .map((item) => item.command)
+        .includes("line-ending:show"),
+    );
   });
 
   it("converts the file directly from the tile without requiring editor focus", async () => {
     editor.setText("first\r\nsecond\r\n");
     const commands = lumine.contextMenu.templateForElement(tile()).map((item) => item.command);
-    expect(commands).toContain("line-ending:convert-to-lf");
-    expect(commands).toContain("line-ending:convert-to-crlf");
+    assert.ok(commands.includes("line-ending:convert-to-lf"));
+    assert.ok(commands.includes("line-ending:convert-to-crlf"));
     await lumine.commands.dispatch(tile(), "line-ending:convert-to-lf");
-    expect(editor.getText()).toBe("first\nsecond\n");
+    assert.equal(editor.getText(), "first\nsecond\n");
     await lumine.commands.dispatch(tile(), "line-ending:convert-to-crlf");
-    expect(editor.getText()).toBe("first\r\nsecond\r\n");
+    assert.equal(editor.getText(), "first\r\nsecond\r\n");
   });
 
-  it("converts a window's backing file while leaving its embedded editor alone", async () => {
+  it("converts a window's backing file while leaving its embedded editor alone", async (t) => {
     const extra = await lumine.workspace.openEditorWindow({ show: false });
     const cell = lumine.workspace.buildTextEditor();
     cell.setText("Cell\nsource\n");
     const file = lumine.workspace.buildTextEditor();
     file.getLineEndings = () => new Set(["\n"]);
-    file.setLineEnding = jasmine.createSpy("setLineEnding");
+    file.setLineEnding = t.mock.fn();
     const host = extra.getDocument().createElement("div");
     host.canCopy = () => false;
     host.getFileTextEditor = () => file;
@@ -79,20 +86,27 @@ describe("line-ending status action menu", () => {
       cell.getElement().focus();
       const menu = lumine.contextMenu.templateForElement(remoteTile);
       const conversion = menu.find((item) => item.command === "line-ending:convert-to-crlf");
-      expect(conversion.keyBindingLabel).toBe(process.platform === "darwin" ? "⌃⌥2" : "Ctrl+Alt+2");
+      assert.equal(
+        conversion.keyBindingLabel,
+        process.platform === "darwin" ? "⌃⌥2" : "Ctrl+Alt+2",
+      );
       const popup = lumine.contextMenu.show(remoteTile, menu);
       try {
-        expect(
+        assert.equal(
           popup.rootList.items.find((item) => item.template.command === conversion.command)
             .keystrokeElement.textContent,
-        ).toBe(conversion.keyBindingLabel);
+          conversion.keyBindingLabel,
+        );
       } finally {
         popup.close();
       }
       await lumine.commands.dispatch(remoteTile, "line-ending:convert-to-crlf");
-      expect(file.setLineEnding).toHaveBeenCalledOnceWith("\r\n");
-      expect(cell.getText()).toBe("Cell\nsource\n");
-      expect(editor.getText()).toBe("first\nsecond\n");
+      assert.deepEqual(
+        file.setLineEnding.mock.calls.map((call) => call.arguments),
+        [["\r\n"]],
+      );
+      assert.equal(cell.getText(), "Cell\nsource\n");
+      assert.equal(editor.getText(), "first\nsecond\n");
     } finally {
       keys.dispose();
       await extra.getEditorContainer().getActivePane().destroyItem(host, true);
@@ -113,7 +127,8 @@ describe("line-ending status action menu", () => {
         element: preview,
       });
       preview.focus();
-      expect(lumine.contextMenu.templateForElement(element)[0].keyBindingLabel).toBe(
+      assert.equal(
+        lumine.contextMenu.templateForElement(element)[0].keyBindingLabel,
         process.platform === "darwin" ? "⌃⌥1" : "Ctrl+Alt+1",
       );
     } finally {
