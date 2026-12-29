@@ -182,7 +182,7 @@ describe("line ending selector", () => {
       "Line endings changed, but a change listener failed",
       {
         detail: "All 2 replacements were committed, but an observer failed",
-        dismissable: true,
+        persistent: true,
       },
     );
   });
